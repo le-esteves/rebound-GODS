@@ -197,6 +197,17 @@ static struct reb_treecell *reb_simulation_update_tree_cell(struct reb_simulatio
         if (r->N){ // Check if there remains any particle in the simulation 
             (r->N)--;
             r->particles[oldpos] = r->particles[r->N];
+            if ((r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) && r->ri_lfada.par_jerk != NULL) {
+                
+                r->ri_lfada.par_jerk_reinsert = r->ri_lfada.par_jerk[oldpos];
+                //r->ri_lfada.hash_reinsert = r->ri_lfada.hash_particles[oldpos]; // for debug only
+                r->ri_lfada.par_jerk[oldpos] = r->ri_lfada.par_jerk[r->N];
+                //r->ri_lfada.hash_particles[oldpos] = r->ri_lfada.hash_particles[r->N]; // for debug only
+            }
+            if ((r->ri_lfada.mode) && r->ri_lfada.par_soft_acc != NULL) {
+                r->ri_lfada.par_soft_reinsert = r->ri_lfada.par_soft_acc[oldpos];
+                r->ri_lfada.par_soft_acc[oldpos] = r->ri_lfada.par_soft_acc[r->N];
+            }
             r->particles[oldpos].c->pt = oldpos;
             if (!isnan(reinsertme.y)){ // Do not reinsert if flagged for removal
                 reb_simulation_add(r, reinsertme);
@@ -228,23 +239,33 @@ static void reb_simulation_update_tree_gravity_data_in_cell(const struct reb_sim
         node->mx = 0;
         node->my = 0;
         node->mz = 0;
+        node->mvx = 0;
+        node->mvy = 0;
+        node->mvz = 0;
+
         for (int o=0; o<8; o++) {
             struct reb_treecell* d = node->oct[o];
             if (d!=NULL){
                 reb_simulation_update_tree_gravity_data_in_cell(r, d);
-                // Calculate the total mass and the center of mass
+                // Total mass and COM position/velocity
                 double d_m = d->m;
-                node->mx += d->mx*d_m;
-                node->my += d->my*d_m;
-                node->mz += d->mz*d_m;
-                node->m  += d_m;
+                node->mx  += d->mx  * d_m;
+                node->my  += d->my  * d_m;
+                node->mz  += d->mz  * d_m;
+                node->mvx += d->mvx * d_m;
+                node->mvy += d->mvy * d_m;
+                node->mvz += d->mvz * d_m;
+                node->m   += d_m;
             }
         }
         double m_tot = node->m;
-        if (m_tot>0){
-            node->mx /= m_tot;
-            node->my /= m_tot;
-            node->mz /= m_tot;
+        if (m_tot > 0){
+            node->mx  /= m_tot;
+            node->my  /= m_tot;
+            node->mz  /= m_tot;
+            node->mvx /= m_tot;
+            node->mvy /= m_tot;
+            node->mvz /= m_tot;
         }
 #ifdef QUADRUPOLE
         for (int o=0; o<8; o++) {
@@ -263,15 +284,18 @@ static void reb_simulation_update_tree_gravity_data_in_cell(const struct reb_sim
                 node->myz += d->myz + d_m*3.*qy*qz;
             }
         }
-        node->mzz = -node->mxx -node->myy;
+        node->mzz = -node->mxx - node->myy;
 #endif // QUADRUPOLE
-    }else{ 
+    } else { 
         // Leaf nodes
         struct reb_particle p = r->particles[node->pt];
         node->m = p.m;
         node->mx = p.x;
         node->my = p.y;
         node->mz = p.z;
+        node->mvx = p.vx;
+        node->mvy = p.vy;
+        node->mvz = p.vz;
     }
 }
 
@@ -286,6 +310,22 @@ void reb_simulation_update_tree_gravity_data(struct reb_simulation* const r){
 #ifdef MPI
         }
 #endif // MPI
+    }
+}
+
+void reb_simulation_central_to_zero(struct reb_simulation* const r){
+    struct reb_particle* restrict const particles = r->particles;
+    int central_index = -1;
+    for (int i = 0; i < r->N; i++) {
+        if (particles[i].m >= 1.0) {
+            central_index = i;
+            break;
+        }
+    }
+    if (central_index > 0) {
+        struct reb_particle temp = particles[0];
+        particles[0] = particles[central_index];
+        particles[central_index] = temp;
     }
 }
 
@@ -304,6 +344,7 @@ void reb_simulation_update_tree(struct reb_simulation* const r){
 #endif // MPI
     }
     r->tree_needs_update= 0;
+    if (r->central_to_zero) reb_simulation_central_to_zero(r);
 }
 static void reb_tree_delete_cell(struct reb_treecell* node){
     if (node==NULL){

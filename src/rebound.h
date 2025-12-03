@@ -177,6 +177,7 @@ struct reb_collision{
     int p2;                 // Index of second particle
     struct reb_vec6d gb;    // Offset due to boundary conditions
     int ri;                 // Root cell index (MPI only)
+    double time;            // Leandro: usado no plane sweeping
 };
 
 // Generic pointer with 7 elements, for internal use only (IAS15).
@@ -324,6 +325,24 @@ struct reb_integrator_saba {
     unsigned int safe_mode;             // Combine first and last sub-step
     unsigned int is_synchronized;       // 1: physical state, 0: needs synchronization
     unsigned int keep_unsynchronized;   // 1: continue from unsynchronized state after synchronization
+};
+
+struct reb_integrator_leapfrog_ada {
+    double dt_global;
+    int dt_factor;
+    unsigned int mode;      // 0: hardsphere, 1: softsphere
+    double Tdur;
+    double t_last_acc;
+
+    // Internal use
+    int step_counter;
+    unsigned int N_allocated_par_jerk;
+    struct reb_vec3d* par_jerk;
+    struct reb_vec3d par_jerk_reinsert;
+    //uint32_t* hash_particles;
+    //uint32_t hash_reinsert;
+    struct reb_vec3d* par_soft_acc;
+    struct reb_vec3d par_soft_reinsert;
 };
 
 // WHFast Integrator (Rein & Tamayo 2015)
@@ -515,6 +534,7 @@ struct reb_simulation {
     double opening_angle2;          // Opening angle for tree-based gravity calculation. Defaukt 0.25. 
     enum REB_STATUS status;         // Current simulation status
     int     exact_finish_time;      // 1 (default): integrate exactly to the time requested and adjust timestep if needed, 0: may overshoot by one timestep
+    int     central_to_zero;        // 0 (default): do not set particle w/ m => 1 to 0 position, 1: set particle w/ m => 1 to 0 position
 
     unsigned int force_is_velocity_dependent; // 0 (default): force only depends on position, 1: force also depends on velocities
     unsigned int gravity_ignore_terms;
@@ -612,6 +632,7 @@ struct reb_simulation {
         REB_INTEGRATOR_WHFAST = 1,      // WHFast integrator, symplectic, 2nd order, up to 11th order correctors
         REB_INTEGRATOR_SEI = 2,         // SEI integrator for shearing sheet simulations, symplectic, needs OMEGA variable
         REB_INTEGRATOR_LEAPFROG = 4,    // LEAPFROG integrator, simple, 2nd order, symplectic
+        REB_INTEGRATOR_LEAPFROG_ADA = 5,// LEAPFROG integrator, simple, 2nd order, symplectic
         REB_INTEGRATOR_NONE = 7,        // Do not integrate anything
         REB_INTEGRATOR_JANUS = 8,       // Bit-wise reversible JANUS integrator.
         REB_INTEGRATOR_MERCURIUS = 9,   // MERCURIUS integrator 
@@ -643,6 +664,7 @@ struct reb_simulation {
     struct reb_integrator_whfast ri_whfast;         // The WHFast struct 
     struct reb_integrator_whfast512 ri_whfast512;   // The WHFast512 struct 
     struct reb_integrator_saba ri_saba;             // The SABA struct 
+    struct reb_integrator_leapfrog_ada ri_lfada;
     struct reb_integrator_ias15 ri_ias15;           // The IAS15 struct
     struct reb_integrator_mercurius ri_mercurius;   // The MERCURIUS struct
     struct reb_integrator_trace ri_trace;           // The TRACE struct

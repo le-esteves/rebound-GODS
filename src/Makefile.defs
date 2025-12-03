@@ -7,9 +7,9 @@ ifneq ($(OS), Windows_NT)
 	LIBREBOUND=librebound.so
 	EXEREBOUND=rebound
 	RM=rm -f
-	LINKORCOPYLIBREBOUND=ln -s -f ../../src/$(LIBREBOUND) .
+	LINKORCOPYLIBREBOUND=ln -s -f ../../rebound_gods/src/$(LIBREBOUND) .
 	LINKORCOPYLIBREBOUNDMAIN=ln -s -f src/$(LIBREBOUND) .
-	CCPROBLEM=$(CC) -I../../src/ -Wl,-rpath,./ $(OPT) $(PREDEF) $< -L. -lrebound $(LIB) -o $(EXEREBOUND)
+	CCPROBLEM=$(CC) -I../../rebound_gods/src/ -Wl,-rpath,./ $(OPT) $(PREDEF) $< -L. -lrebound $(LIB) -o $(EXEREBOUND)
 else
 ifeq ($(OPENGL), 1)
 $(warning OpenGL not supported on Windows. Setting OPENGL=0)
@@ -30,10 +30,10 @@ endif
 	EXEREBOUND=rebound.exe
 	RM=del
 	ifeq (, $(shell copy))
-		LINKORCOPYLIBREBOUND=cp ../../src/librebound.* . & cp ../../src/rebound.h .
+		LINKORCOPYLIBREBOUND=cp ../../rebound_gods/src/librebound.* . & cp ../../rebound_gods/src/rebound.h .
 		LINKORCOPYLIBREBOUNDMAIN=cp src/librebound.* . & cp src/rebound.h .
 	else
-		LINKORCOPYLIBREBOUND=copy ..\..\src\librebound.* . & copy ..\..\src\rebound.h .
+		LINKORCOPYLIBREBOUND=copy ..\..\rebound_gods\src\librebound.* . & copy ..\..\rebound_gods\src\rebound.h .
 		LINKORCOPYLIBREBOUNDMAIN=copy src\librebound.* . & copy src\rebound.h .
 	endif
 	CCPROBLEM=$(CC) $(OPT) $(PREDEF) $< librebound.lib /Fe: $(EXEREBOUND)

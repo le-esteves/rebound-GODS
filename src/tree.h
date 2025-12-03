@@ -40,6 +40,9 @@ struct reb_treecell {
     double mx; /**< The x position of the center of mass of a cell */
     double my; /**< The y position of the center of mass of a cell */
     double mz; /**< The z position of the center of mass of a cell */
+    double mvx; /**< The x velocity of the center of mass of a cell */
+    double mvy; /**< The y velocity of the center of mass of a cell */
+    double mvz; /**< The z velocity of the center of mass of a cell */
 #ifdef QUADRUPOLE
     double mxx; /**< The xx component of the quadrupole tensor of mass of a cell */
     double mxy; /**< The xy component of the quadrupole tensor of mass of a cell */
@@ -81,6 +84,8 @@ void reb_tree_add_particle_to_tree(struct reb_simulation* const r, int pt);
  * @param r Rebound simulation to operate on
  */
 void reb_tree_delete(struct reb_simulation* const r);
+
+void reb_simulation_central_to_zero(struct reb_simulation* const r);
 
 #ifdef MPI
 /**

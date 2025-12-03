@@ -33,6 +33,7 @@
 #include <errno.h>
 #include <string.h>
 #include <fcntl.h>
+#include <math.h>
 #include "rebound.h"
 #include "fmemopen.h" // own implementation of fmemopen
 #include "integrator.h"
@@ -45,6 +46,7 @@
 #include "boundary.h"
 #include "gravity.h"
 #include "collision.h"
+#include "collisions_sweep.h"
 #include "tree.h"
 #include "output.h"
 #include "tools.h"
@@ -72,6 +74,12 @@ const char* reb_build_str = __DATE__ " " __TIME__;  // Date and time build strin
 const char* reb_version_str = "4.4.10";         // **VERSIONLINE** This line gets updated automatically. Do not edit manually.
 const char* reb_githash_str = STRINGIFY(GITHASH);             // This line gets updated automatically. Do not edit manually.
 
+// int is_global_dt(double a, double b) {
+//     const double eps = 1e-8;
+//     double rem = fmod(a, b);
+//     return fabs(rem) < eps || fabs(rem - b) < eps;
+// }
+
 static int reb_simulation_error_message_waiting(struct reb_simulation* const r);
 
 void reb_simulation_steps(struct reb_simulation* const r, unsigned int N_steps){
@@ -80,6 +88,7 @@ void reb_simulation_steps(struct reb_simulation* const r, unsigned int N_steps){
     }
 }
 void reb_simulation_step(struct reb_simulation* const r){
+    //reb_message(r, 'm', "start:");
     // Update walltime
     struct reb_timeval time_beginning;
     gettimeofday(&time_beginning,NULL);
@@ -92,46 +101,73 @@ void reb_simulation_step(struct reb_simulation* const r){
         r->ri_whfast.recalculate_coordinates_this_timestep = 1;
         r->ri_mercurius.recalculate_coordinates_this_timestep = 1;
     }
+    
     reb_integrator_part1(r);
+    //reb_message(r, 'm', "drift 1");
     PROFILING_STOP(PROFILING_CAT_INTEGRATOR);
 
     // Update and simplify tree. 
     // Prepare particles for distribution to other nodes. 
     // This function also creates the tree if called for the first time.
     if (r->tree_needs_update || r->gravity==REB_GRAVITY_TREE || r->collision==REB_COLLISION_TREE || r->collision==REB_COLLISION_LINETREE){
-        // Check for root crossings.
-        PROFILING_START();
-        reb_boundary_check(r);     
-        PROFILING_STOP(PROFILING_CAT_BOUNDARY);
+        if ((r->integrator != REB_INTEGRATOR_LEAPFROG_ADA) || (r->ri_lfada.step_counter == 0)) {
+            //printf("update tree in t=%.4f | dt_global=%.4f ... \n", r->t-r->dt/2, r->ri_lfada.dt_global);
+            PROFILING_START();
+            reb_boundary_check(r);     
+            PROFILING_STOP(PROFILING_CAT_BOUNDARY);
+            //reb_message(r, 'm', "boundary check");
 
-        // Update tree (this will remove particles which left the box)
+            // Update tree (this will remove particles which left the box)
+            PROFILING_START();
+            reb_simulation_update_tree(r);          
+            PROFILING_STOP(PROFILING_CAT_GRAVITY);
+            //reb_message(r, 'm', "tree update");
+        }
+    }
+    if ((r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) && (r->ri_lfada.step_counter == 0)) {
         PROFILING_START();
-        reb_simulation_update_tree(r);          
-        PROFILING_STOP(PROFILING_CAT_GRAVITY);
+        reb_collision_search_sweep(r, r->ri_lfada.dt_global); // Será necessário reexecutar isso para partículas que colidiram durante dt_global
+        PROFILING_STOP(PROFILING_CAT_COLLISION);
+        //reb_message(r, 'm', "plane sweep search");
     }
 
-    PROFILING_START();
-#ifdef MPI
-    // Distribute particles and add newly received particles to tree.
-    reb_communication_mpi_distribute_particles(r);
-#endif // MPI
 
-    if (r->tree_root!=NULL && r->gravity==REB_GRAVITY_TREE){
-        // Update center of mass and quadrupole moments in tree in preparation of force calculation.
-        reb_simulation_update_tree_gravity_data(r); 
-#ifdef MPI
-        // Prepare essential tree (and particles close to the boundary needed for collisions) for distribution to other nodes.
-        reb_tree_prepare_essential_tree_for_gravity(r);
-
-        // Transfer essential tree and particles needed for collisions.
-        reb_communication_mpi_distribute_essential_tree_for_gravity(r);
-#endif // MPI
+    // Search for collisions using local and essential tree. LEAPFROG ADAPTIVE
+    if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) {
+        PROFILING_START();
+        collisions_resolve(r);
+        //printf ("collisions: %d\n", r->collisions_N);
+        PROFILING_STOP(PROFILING_CAT_COLLISION);
+        reb_simulation_update_tree(r);
+        //reb_message(r, 'm', "collision resolve");
     }
+    
 
-    // Calculate accelerations. 
-    reb_calculate_acceleration(r);
-    if (r->N_var){
-        reb_calculate_acceleration_var(r);
+    if ((r->integrator != REB_INTEGRATOR_LEAPFROG_ADA) || (r->ri_lfada.step_counter == 0)) {
+        PROFILING_START();
+#ifdef MPI
+        // Distribute particles and add newly received particles to tree.
+        reb_communication_mpi_distribute_particles(r);
+#endif // MPI
+
+        if (r->tree_root!=NULL && r->gravity==REB_GRAVITY_TREE){
+            // Update center of mass and quadrupole moments in tree in preparation of force calculation.
+            reb_simulation_update_tree_gravity_data(r); 
+#ifdef MPI
+            // Prepare essential tree (and particles close to the boundary needed for collisions) for distribution to other nodes.
+            reb_tree_prepare_essential_tree_for_gravity(r);
+
+            // Transfer essential tree and particles needed for collisions.
+            reb_communication_mpi_distribute_essential_tree_for_gravity(r);
+#endif // MPI
+        }
+        //reb_message(r, 'm', "gravity tree");
+
+        // Calculate accelerations. 
+        reb_calculate_acceleration(r);
+        if (r->N_var){
+            reb_calculate_acceleration_var(r);
+        }
     }
     // Calculate non-gravity accelerations. 
     if (r->additional_forces) r->additional_forces(r);
@@ -140,6 +176,7 @@ void reb_simulation_step(struct reb_simulation* const r){
     // A 'DKD'-like integrator will do the 'KD' part.
     PROFILING_START();
     reb_integrator_part2(r);
+    //reb_message(r, 'm', "kick-drift2");
 
     if (r->post_timestep_modifications){
         reb_simulation_synchronize(r);
@@ -159,14 +196,17 @@ void reb_simulation_step(struct reb_simulation* const r){
     reb_boundary_check(r);     
     if (r->tree_needs_update){
         // Update tree (this will remove particles which left the box)
-        reb_simulation_update_tree(r);          
+        reb_simulation_update_tree(r);      
+        //reb_message(r, 'm', "tree update: if tree_needs_update at end");    
     }
     PROFILING_STOP(PROFILING_CAT_BOUNDARY);
 
     // Search for collisions using local and essential tree.
-    PROFILING_START();
-    reb_collision_search(r);
-    PROFILING_STOP(PROFILING_CAT_COLLISION);
+    if (r->integrator != REB_INTEGRATOR_LEAPFROG_ADA) {
+        PROFILING_START();
+        reb_collision_search(r);
+        PROFILING_STOP(PROFILING_CAT_COLLISION);
+    }
 
     // Update walltime
     struct reb_timeval time_end;
@@ -176,11 +216,15 @@ void reb_simulation_step(struct reb_simulation* const r){
     r->walltime_last_steps_N +=1;
     if (r->walltime_last_steps_sum > 0.1){
         r->walltime_last_steps = r->walltime_last_steps_sum/r->walltime_last_steps_N;
-        r->walltime_last_steps_sum =0;
+        r->walltime_last_steps_sum = 0;
         r->walltime_last_steps_N = 0;
     }
     r->walltime += r->walltime_last_step;
     // Update step counter
+    if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) {
+        r->ri_lfada.step_counter++;
+        if (r->ri_lfada.step_counter >= r->ri_lfada.dt_factor) r->ri_lfada.step_counter = 0;
+    }
     r->steps_done++; // This also counts failed IAS15 steps
 }
 
@@ -202,6 +246,8 @@ void reb_message(struct reb_simulation* const r, char type, const char* const ms
             fprintf(stderr,"\n\033[1mWarning!\033[0m %s\n",msg);
         }else if (type=='e'){
             fprintf(stderr,"\n\033[1mError!\033[0m %s\n",msg);
+        }else if (type=='m'){
+            fprintf(stderr,"\n\033[1mMSG:\033[0m %s\n",msg);
         }
     }else{
         // TODO: Should be protected by MUTEX
@@ -528,6 +574,7 @@ void reb_simulation_init(struct reb_simulation* r){
     r->display_data = NULL;
     r->display_settings = NULL;
     r->walltime = 0;
+    r->central_to_zero = 0;
 
     r->minimum_collision_velocity = 0;
     r->collisions_plog  = 0;
@@ -575,6 +622,11 @@ void reb_simulation_init(struct reb_simulation* r){
     r->ri_saba.type = REB_SABA_10_6_4;
     r->ri_saba.safe_mode = 1;
     r->ri_saba.is_synchronized = 1;
+
+    // ********** LEAPFROG ADAPTIVE
+    r->ri_lfada.dt_global = 0.01;
+    r->ri_lfada.dt_factor = 20;
+    r->ri_lfada.step_counter = 0;
 
     // ********** IAS15
     r->ri_ias15.epsilon         = 1e-9;

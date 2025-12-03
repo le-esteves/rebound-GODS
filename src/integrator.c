@@ -38,6 +38,7 @@
 #include "integrator_mercurius.h"
 #include "integrator_trace.h"
 #include "integrator_leapfrog.h"
+#include "integrator_leapfrog_ada.h"
 #include "integrator_sei.h"
 #include "integrator_janus.h"
 #include "integrator_eos.h"
@@ -52,6 +53,9 @@ void reb_integrator_part1(struct reb_simulation* r){
             break;
         case REB_INTEGRATOR_LEAPFROG:
             reb_integrator_leapfrog_part1(r);
+            break;
+        case REB_INTEGRATOR_LEAPFROG_ADA:
+            reb_integrator_leapfrog_ada_part1(r);
             break;
         case REB_INTEGRATOR_SEI:
             reb_integrator_sei_part1(r);
@@ -92,6 +96,9 @@ void reb_integrator_part2(struct reb_simulation* r){
             break;
         case REB_INTEGRATOR_LEAPFROG:
             reb_integrator_leapfrog_part2(r);
+            break;
+        case REB_INTEGRATOR_LEAPFROG_ADA:
+            reb_integrator_leapfrog_ada_part2(r);
             break;
         case REB_INTEGRATOR_SEI:
             reb_integrator_sei_part2(r);
@@ -168,6 +175,9 @@ void reb_simulation_synchronize(struct reb_simulation* r){
             break;
         case REB_INTEGRATOR_LEAPFROG:
             reb_integrator_leapfrog_synchronize(r);
+            break;
+        case REB_INTEGRATOR_LEAPFROG_ADA:
+            reb_integrator_leapfrog_ada_synchronize(r);
             break;
         case REB_INTEGRATOR_SEI:
             reb_integrator_sei_synchronize(r);

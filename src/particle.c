@@ -57,11 +57,22 @@ static void reb_simulation_add_local(struct reb_simulation* const r, struct reb_
         unsigned int old_N_allocated = r->N_allocated;
         r->N_allocated = r->N_allocated ? r->N_allocated * 2 : 128;
         r->particles = realloc(r->particles,sizeof(struct reb_particle)*r->N_allocated);
+        if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA){
+            r->ri_lfada.par_jerk = realloc(r->ri_lfada.par_jerk, sizeof(struct reb_vec3d) * r->N_allocated);
+            //r->ri_lfada.hash_particles = realloc(r->ri_lfada.hash_particles, sizeof(uint32_t) * r->N_allocated);
+            if (r->ri_lfada.mode) r->ri_lfada.par_soft_acc = realloc(r->ri_lfada.par_soft_acc, sizeof(struct reb_vec3d) * r->N_allocated);
+        }
         memset(r->particles + old_N_allocated, 0, (r->N_allocated - old_N_allocated) * sizeof(struct reb_particle));
     }
-
+    
     r->particles[r->N] = pt;
     r->particles[r->N].sim = r;
+    if ((r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) && r->ri_lfada.par_jerk != NULL){
+        r->ri_lfada.par_jerk[r->N] = r->ri_lfada.par_jerk_reinsert;
+        if (r->ri_lfada.mode) r->ri_lfada.par_soft_acc[r->N] = r->ri_lfada.par_soft_reinsert; //talvez não precise disso aqui
+        //r->ri_lfada.hash_particles[r->N] = r->ri_lfada.hash_reinsert;
+        //r->ri_lfada.hash_particles[r->N] = pt.hash;
+    }
     if (r->gravity==REB_GRAVITY_TREE || r->collision==REB_COLLISION_TREE || r->collision==REB_COLLISION_LINETREE){
         if (r->root_size==-1){
             reb_simulation_error(r,"root_size is -1. Make sure you call reb_simulation_configure_box() before using a tree based gravity or collision solver.");
@@ -515,6 +526,9 @@ int reb_simulation_remove_particle(struct reb_simulation* const r, int index, in
     }else{
         if (r->tree_root){
             // Just flag particle, will be removed in update_tree.
+            // if (r->particles[index].m >= 0.01) {
+            //     printf("remove par\n");
+            // }
             r->particles[index].y = nan("");
             if(r->free_particle_ap){
                 r->free_particle_ap(&r->particles[index]);

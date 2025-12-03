@@ -75,7 +75,12 @@ void reb_calculate_acceleration(struct reb_simulation* r){
             for (int j=0; j<N; j++){
                 particles[j].ax = 0;  
                 particles[j].ay = 0;  
-                particles[j].az = 0;  
+                particles[j].az = 0;
+                if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) {
+                    r->ri_lfada.par_jerk[j].x = 0;
+                    r->ri_lfada.par_jerk[j].y = 0;
+                    r->ri_lfada.par_jerk[j].z = 0;
+                }
             }  
             break;
         case REB_GRAVITY_JACOBI:
@@ -150,6 +155,12 @@ void reb_calculate_acceleration(struct reb_simulation* r){
                     particles[i].ax = 0; 
                     particles[i].ay = 0; 
                     particles[i].az = 0; 
+                    if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) {
+                        r->ri_lfada.par_jerk[i].x = 0;
+                        r->ri_lfada.par_jerk[i].y = 0;
+                        r->ri_lfada.par_jerk[i].z = 0;
+                        //r->ri_lfada.hash_particles[i] = particles[i].hash; //debug only
+                    }
                 }
                 // Summing over all Ghost Boxes
                 for (int gbx=-N_ghost_x; gbx<=N_ghost_x; gbx++){
@@ -175,6 +186,18 @@ void reb_calculate_acceleration(struct reb_simulation* r){
                                     particles[j].ax    += prefacti*dx;
                                     particles[j].ay    += prefacti*dy;
                                     particles[j].az    += prefacti*dz;
+                                    if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) {
+                                        double dvx = (gb.vx+particles[i].vx) - particles[j].vx;
+                                        double dvy = (gb.vy+particles[i].vy) - particles[j].vy;
+                                        double dvz = (gb.vz+particles[i].vz) - particles[j].vz;
+                                        double rv = dx*dvx + dy*dvy + dz*dvz;
+                                        r->ri_lfada.par_jerk[j].x += prefactj*( dvx - 3.0 * rv/(_r*_r + softening2) * dx );
+                                        r->ri_lfada.par_jerk[j].y += prefactj*( dvy - 3.0 * rv/(_r*_r + softening2) * dy );
+                                        r->ri_lfada.par_jerk[j].z += prefactj*( dvz - 3.0 * rv/(_r*_r + softening2) * dz );
+                                        r->ri_lfada.par_jerk[i].x += prefacti*( dvx - 3.0 * rv/(_r*_r + softening2) * dx );
+                                        r->ri_lfada.par_jerk[i].y += prefacti*( dvy - 3.0 * rv/(_r*_r + softening2) * dy );
+                                        r->ri_lfada.par_jerk[i].z += prefacti*( dvz - 3.0 * rv/(_r*_r + softening2) * dz );
+                                    }
                                 }
                             }
 #else // OPENMP on, do O(N^2)
@@ -193,6 +216,15 @@ void reb_calculate_acceleration(struct reb_simulation* r){
                                     particles[i].ax    += prefact*dx;
                                     particles[i].ay    += prefact*dy;
                                     particles[i].az    += prefact*dz;
+                                    if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) {
+                                        double dvx = (gb.vx+particles[i].vx) - particles[j].vx;
+                                        double dvy = (gb.vy+particles[i].vy) - particles[j].vy;
+                                        double dvz = (gb.vz+particles[i].vz) - particles[j].vz;
+                                        double rv = dx*dvx + dy*dvy + dz*dvz;
+                                        r->ri_lfada.par_jerk[i].x += prefact*( dvx - 3.0 * rv/(_r*_r + softening2) * dx );
+                                        r->ri_lfada.par_jerk[i].y += prefact*( dvy - 3.0 * rv/(_r*_r + softening2) * dy );
+                                        r->ri_lfada.par_jerk[i].z += prefact*( dvz - 3.0 * rv/(_r*_r + softening2) * dz );
+                                    }
                                 }
                             }
 #endif // OPENMP
@@ -488,11 +520,21 @@ void reb_calculate_acceleration(struct reb_simulation* r){
             break;
         case REB_GRAVITY_TREE:
             {
+                if ((r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) && (r->ri_lfada.par_jerk == NULL)) {
+                    r->ri_lfada.par_jerk = realloc(r->ri_lfada.par_jerk, sizeof(struct reb_vec3d) * N);
+                    //r->ri_lfada.hash_particles = realloc(r->ri_lfada.hash_particles, sizeof(unsigned long) * N);
+                }
 #pragma omp parallel for schedule(guided)
                 for (int i=0; i<N; i++){
-                    particles[i].ax = 0; 
-                    particles[i].ay = 0; 
-                    particles[i].az = 0; 
+                    particles[i].ax = 0;
+                    particles[i].ay = 0;
+                    particles[i].az = 0;
+                    if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) {
+                        r->ri_lfada.par_jerk[i].x = 0;
+                        r->ri_lfada.par_jerk[i].y = 0;
+                        r->ri_lfada.par_jerk[i].z = 0;
+                        //r->ri_lfada.hash_particles[i] = particles[i].hash; //debug only
+                    }
                 }
                 // Summing over all Ghost Boxes
                 for (int gbx=-r->N_ghost_x; gbx<=r->N_ghost_x; gbx++){
@@ -509,6 +551,9 @@ void reb_calculate_acceleration(struct reb_simulation* r){
                                 gb.x += particles[i].x;
                                 gb.y += particles[i].y;
                                 gb.z += particles[i].z;
+                                gb.vx = particles[i].vx;
+                                gb.vy = particles[i].vy;
+                                gb.vz = particles[i].vz;
                                 reb_calculate_acceleration_for_particle(r, i, gb);
                             }
                         }
@@ -1447,6 +1492,14 @@ static void reb_calculate_acceleration_for_particle_from_cell(const struct reb_s
     const double dy = gb.y - node->my;
     const double dz = gb.z - node->mz;
     const double r2 = dx*dx + dy*dy + dz*dz;
+
+    // Velocidade relativa v_ij
+    double dvx = gb.vx - node->mvx;
+    double dvy = gb.vy - node->mvy;
+    double dvz = gb.vz - node->mvz;
+    // Produto escalar R_ij . v_ij
+    double rv = dx*dvx + dy*dvy + dz*dvz;
+
     if ( node->pt < 0 ) { // Not a leaf
         if ( node->w*node->w > r->opening_angle2*r2 ){
             for (int o=0; o<8; o++) {
@@ -1469,18 +1522,35 @@ static void reb_calculate_acceleration_for_particle_from_cell(const struct reb_s
             particles[pt].ay += (qprefact + prefact) * dy; 
             particles[pt].az += (qprefact + prefact) * dz; 
 #else
-            particles[pt].ax += prefact*dx; 
-            particles[pt].ay += prefact*dy; 
-            particles[pt].az += prefact*dz; 
+            particles[pt].ax += prefact*dx;
+            particles[pt].ay += prefact*dy;
+            particles[pt].az += prefact*dz;
+            if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) {
+                r->ri_lfada.par_jerk[pt].x += prefact*( dvx - 3.0 * rv/(r2 + softening2) * dx );
+                r->ri_lfada.par_jerk[pt].y += prefact*( dvy - 3.0 * rv/(r2 + softening2) * dy );
+                r->ri_lfada.par_jerk[pt].z += prefact*( dvz - 3.0 * rv/(r2 + softening2) * dz );
+                // particles[pt].dax += prefact*( dvx - 3.0 * rv/(r2 + softening2) * dx );
+                // particles[pt].day += prefact*( dvy - 3.0 * rv/(r2 + softening2) * dy );
+                // particles[pt].daz += prefact*( dvz - 3.0 * rv/(r2 + softening2) * dz );
+            }
+            
 #endif
         }
     } else { // It's a leaf node
         if (node->remote == 0 && node->pt == pt) return;
         double _r = sqrt(r2 + softening2);
         double prefact = -G/(_r*_r*_r)*node->m;
-        particles[pt].ax += prefact*dx; 
-        particles[pt].ay += prefact*dy; 
-        particles[pt].az += prefact*dz; 
-    }
+        particles[pt].ax += prefact*dx;
+        particles[pt].ay += prefact*dy;
+        particles[pt].az += prefact*dz;
+        if (r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) {
+            r->ri_lfada.par_jerk[pt].x += prefact*( dvx - 3.0 * rv/(r2 + softening2) * dx );
+            r->ri_lfada.par_jerk[pt].y += prefact*( dvy - 3.0 * rv/(r2 + softening2) * dy );
+            r->ri_lfada.par_jerk[pt].z += prefact*( dvz - 3.0 * rv/(r2 + softening2) * dz );
+            // particles[pt].dax += prefact*( dvx - 3.0 * rv/(r2 + softening2) * dx );
+            // particles[pt].day += prefact*( dvy - 3.0 * rv/(r2 + softening2) * dy );
+            // particles[pt].daz += prefact*( dvz - 3.0 * rv/(r2 + softening2) * dz );
+        }
+}
 }
 
