@@ -22,12 +22,13 @@
  * along with rebound.  If not, see <http://www.gnu.org/licenses/>.
  *
  */
-#ifndef _COLLISIONS_H
-#define _COLLISIONS_H
+#ifndef _COLLISIONS_SWEEP_H
+#define _COLLISIONS_SWEEP_H
+struct reb_simulation;
 /**
  * @brief Search for collisions and resolve them.
  */
 void collisions_resolve(struct reb_simulation* const r);
-void reb_collision_search_sweep(struct reb_simulation* const r);
+void reb_collision_search_sweep(struct reb_simulation* const r, double dt_global);
 
 #endif // _COLLISIONS_H

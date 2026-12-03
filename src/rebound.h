@@ -343,6 +343,11 @@ struct reb_integrator_leapfrog_ada {
     //uint32_t hash_reinsert;
     struct reb_vec3d* par_soft_acc;
     struct reb_vec3d par_soft_reinsert;
+    double neighbor_skin;                 // Extra pair distance, in simulation length units. 0: rebuild every substep.
+    unsigned int neighbor_check_displacement; // 0 (default): rebuild at dt_global; 1: also rebuild at skin/2 displacement.
+    unsigned long long neighbor_rebuilds;  // Runtime diagnostics, not serialized.
+    unsigned long long neighbor_displacement_rebuilds;
+    struct reb_sweep_neighbors* neighbors; // Private sweep cache; rebuilt after restart.
 };
 
 // WHFast Integrator (Rein & Tamayo 2015)

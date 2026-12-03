@@ -29,6 +29,7 @@
 #include "rebound.h"
 #include "boundary.h"
 #include "tree.h"
+#include "neighbors_sweep.h"
 #ifdef MPI
 #include "communication_mpi.h"
 #endif // MPI
@@ -192,6 +193,7 @@ static struct reb_treecell *reb_simulation_update_tree_cell(struct reb_simulatio
     } 
     // Leaf nodes
     if (reb_tree_particle_is_inside_cell(r, node) == 0) {
+        reb_sweep_neighbors_invalidate(r);
         int oldpos = node->pt;
         struct reb_particle reinsertme = r->particles[oldpos];
         if (r->N){ // Check if there remains any particle in the simulation 
@@ -323,6 +325,7 @@ void reb_simulation_central_to_zero(struct reb_simulation* const r){
         }
     }
     if (central_index > 0) {
+        reb_sweep_neighbors_invalidate(r);
         struct reb_particle temp = particles[0];
         particles[0] = particles[central_index];
         particles[central_index] = temp;

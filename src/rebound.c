@@ -47,6 +47,7 @@
 #include "gravity.h"
 #include "collision.h"
 #include "collisions_sweep.h"
+#include "neighbors_sweep.h"
 #include "tree.h"
 #include "output.h"
 #include "tools.h"
@@ -124,11 +125,12 @@ void reb_simulation_step(struct reb_simulation* const r){
             //reb_message(r, 'm', "tree update");
         }
     }
-    if ((r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) && (r->ri_lfada.step_counter == 0)) {
+    if ((r->integrator == REB_INTEGRATOR_LEAPFROG_ADA) && !r->ri_lfada.mode && (r->ri_lfada.step_counter == 0)) {
         PROFILING_START();
-        reb_collision_search_sweep(r, r->ri_lfada.dt_global); // Será necessário reexecutar isso para partículas que colidiram durante dt_global
+        //reb_message(r, 'm', "plane sweep search start");
+        reb_collision_search_sweep(r, r->ri_lfada.dt_global);
         PROFILING_STOP(PROFILING_CAT_COLLISION);
-        //reb_message(r, 'm', "plane sweep search");
+        //reb_message(r, 'm', "plane sweep search end");
     }
 
 
@@ -141,7 +143,6 @@ void reb_simulation_step(struct reb_simulation* const r){
         reb_simulation_update_tree(r);
         //reb_message(r, 'm', "collision resolve");
     }
-    
 
     if ((r->integrator != REB_INTEGRATOR_LEAPFROG_ADA) || (r->ri_lfada.step_counter == 0)) {
         PROFILING_START();
@@ -405,6 +406,11 @@ void reb_simulation_free_pointers(struct reb_simulation* const r){
     reb_integrator_mercurius_reset(r);
     reb_integrator_trace_reset(r);
     reb_integrator_bs_reset(r);
+    reb_sweep_neighbors_free(r);
+    free(r->ri_lfada.par_jerk);
+    free(r->ri_lfada.par_soft_acc);
+    r->ri_lfada.par_jerk = NULL;
+    r->ri_lfada.par_soft_acc = NULL;
     if(r->free_particle_ap){
         for(unsigned int i=0; i<r->N; i++){
             r->free_particle_ap(&r->particles[i]);
@@ -627,6 +633,8 @@ void reb_simulation_init(struct reb_simulation* r){
     r->ri_lfada.dt_global = 0.01;
     r->ri_lfada.dt_factor = 20;
     r->ri_lfada.step_counter = 0;
+    r->ri_lfada.neighbor_skin = 0.;
+    r->ri_lfada.neighbor_check_displacement = 0;
 
     // ********** IAS15
     r->ri_ias15.epsilon         = 1e-9;

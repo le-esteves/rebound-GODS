@@ -60,7 +60,7 @@ void reb_integrator_leapfrog_ada_part1(struct reb_simulation* r){
         particles[i].y  += 0.5* dt * particles[i].vy;
         particles[i].z  += 0.5* dt * particles[i].vz;
     }
-    r->t+=dt/2.;
+    r->t += dt / 2.;
 }
 
 void reb_integrator_leapfrog_ada_part2(struct reb_simulation* r){

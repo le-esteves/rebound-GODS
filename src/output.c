@@ -189,6 +189,12 @@ const struct reb_binary_field_descriptor reb_binary_field_descriptor_list[]= {
     { 399, REB_PARTICLE4,   "ri_whfast512.pjh0",            offsetof(struct reb_simulation, ri_whfast512.p_jh0), 0, 0},
     { 1329743186, REB_OTHER,"header", 0, 0, 0},
     { 9998, REB_OTHER,      "sablob", 0, 0, 0},
+    { 500, REB_DOUBLE, "ri_lfada.dt_global", offsetof(struct reb_simulation, ri_lfada.dt_global), 0, 0},
+    { 501, REB_INT, "ri_lfada.dt_factor", offsetof(struct reb_simulation, ri_lfada.dt_factor), 0, 0},
+    { 502, REB_UINT, "ri_lfada.mode", offsetof(struct reb_simulation, ri_lfada.mode), 0, 0},
+    { 503, REB_DOUBLE, "ri_lfada.Tdur", offsetof(struct reb_simulation, ri_lfada.Tdur), 0, 0},
+    { 504, REB_DOUBLE, "ri_lfada.neighbor_skin", offsetof(struct reb_simulation, ri_lfada.neighbor_skin), 0, 0},
+    { 505, REB_UINT, "ri_lfada.neighbor_check_displacement", offsetof(struct reb_simulation, ri_lfada.neighbor_check_displacement), 0, 0},
     { 9999, REB_FIELD_END,  "end", 0, 0, 0}
 };
 

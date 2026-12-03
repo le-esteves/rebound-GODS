@@ -43,6 +43,7 @@
 #include "rebound.h"
 #include "tree.h"
 #include "boundary.h"
+#include "neighbors_sweep.h"
 #ifdef OPENMP
 #include <omp.h>
 #endif
@@ -229,7 +230,8 @@ void collisions_sweep_insertionsort_particles(struct reb_simulation* const r){
 
 
 void reb_collision_search_sweep(struct reb_simulation* const r, const double dt_global){
-	//printf("start CSSW: Npart=%d \n", r->N);
+	if (r->collision == REB_COLLISION_NONE) return;
+	// To implement a REB_COLLISION_SWEEPX flag to this function.
 	if (sweeps_init_done!=1){
 		sweeps_init_done = 1;
 #ifdef OPENMP
@@ -397,13 +399,22 @@ void detect_collision_of_pair(struct reb_simulation* const r, int pt1, int pt2, 
 
 void collisions_resolve(struct reb_simulation* const r){
 	//printf("start Resolve for N colls: %d \n", r->collisions_N);
-#ifdef OPENMP
+	if (r->collision == REB_COLLISION_NONE) return;
+    if (r->ri_lfada.mode){
+        reb_sweep_neighbors_resolve(r);
+        return;
+    }
+
+	#ifdef OPENMP
 	omp_lock_t boundarylock;
 	omp_init_lock(&boundarylock);
 #endif //OPENMP
-	struct reb_particle* const particles = r->particles;
 	int (*resolve) (struct reb_simulation* const r, struct reb_collision c1) = r->collision_resolve;
-	
+	if (resolve==NULL){
+        // Default is to throw an exception
+        resolve = reb_collision_resolve_halt;
+    }
+
 	// Reset softsphere accelerations
 	if (r->ri_lfada.mode) {
 		for (int i=0; i<r->N; i++){
@@ -447,6 +458,8 @@ void collisions_resolve(struct reb_simulation* const r){
 						}
 					}
 				}
+				c1->p1 = -1; // Mark as removed
+				c1->p2 = -1;
 			}
 		}
 		if (outcome & 2){
@@ -463,6 +476,8 @@ void collisions_resolve(struct reb_simulation* const r){
 						}
 					}
 				}
+				c1->p1 = -1; // Mark as removed
+				c1->p2 = -1;
 			}
 		}
 	}

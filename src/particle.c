@@ -27,6 +27,7 @@
 #include <stdint.h>
 #include <string.h>
 #include "rebound.h"
+#include "neighbors_sweep.h"
 #include "tree.h"
 #include "boundary.h"
 #include "particle.h"
@@ -48,6 +49,7 @@ extern double gravity_minimum_mass;
 #endif // GRAVITY_GRAPE
 
 static void reb_simulation_add_local(struct reb_simulation* const r, struct reb_particle pt){
+    reb_sweep_neighbors_invalidate(r);
     if (reb_boundary_particle_is_in_box(r, pt)==0){
         // reb_particle has left the box. Do not add.
         reb_simulation_error(r,"Particle outside of box boundaries. Did not add particle.");
@@ -415,6 +417,7 @@ struct reb_particle reb_simulation_particle_by_hash_mpi(struct reb_simulation* c
 }
 
 void reb_simulation_remove_all_particles(struct reb_simulation* const r){
+    reb_sweep_neighbors_invalidate(r);
     r->N 		= 0;
     r->N_allocated 	= 0;
     r->N_active 	= -1;
@@ -424,6 +427,7 @@ void reb_simulation_remove_all_particles(struct reb_simulation* const r){
 }
 
 int reb_simulation_remove_particle(struct reb_simulation* const r, int index, int keep_sorted){
+    reb_sweep_neighbors_invalidate(r);
     if (r->integrator == REB_INTEGRATOR_MERCURIUS){
         keep_sorted = 1; // Force keep_sorted for hybrid integrator
         struct reb_integrator_mercurius* rim = &(r->ri_mercurius);
